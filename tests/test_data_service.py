@@ -172,6 +172,186 @@ class TestDataService(unittest.TestCase):
         )
         self.assertEqual(result["total_rows"], 4)
 
+    def test_update_row(self):
+        affected = self.service.update_row("users", 2, {"name": "Rina"})
+
+        self.assertEqual(affected, 1)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, "Rina"),
+                (3, "Budi"),
+            ],
+        )
+        self.assertEqual(result["total_rows"], 3)
+
+    def test_update_row_persists_after_transaction(self):
+        self.service.update_row("users", 1, {"name": "Sari"})
+
+        rows = self.db.execute(
+            "SELECT id, name FROM users ORDER BY id"
+        ).fetchall()
+
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [
+                (1, "Sari"),
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+
+    def test_update_row_missing_id_returns_zero(self):
+        affected = self.service.update_row("users", 999, {"name": "Rina"})
+
+        self.assertEqual(affected, 0)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+
+    def test_update_row_missing_table(self):
+        with self.assertRaises(ValueError):
+            self.service.update_row("unknown_table", 1, {"name": "Rina"})
+
+    def test_update_row_invalid_row_id(self):
+        for row_id in (0, -1, "1", 1.5, True, False, None):
+            with self.subTest(row_id=row_id):
+                with self.assertRaises(ValueError):
+                    self.service.update_row("users", row_id, {"name": "Rina"})
+
+    def test_update_row_values_not_dict(self):
+        for values in ("Rina", ["Rina"], ("Rina",), None, 42):
+            with self.subTest(values=values):
+                with self.assertRaises(ValueError):
+                    self.service.update_row("users", 1, values)
+
+    def test_update_row_empty_values(self):
+        with self.assertRaises(ValueError):
+            self.service.update_row("users", 1, {})
+
+    def test_update_row_invalid_column_name(self):
+        with self.assertRaises(ValueError):
+            self.service.update_row("users", 1, {"unknown_column": "Rina"})
+
+    def test_update_row_column_name_not_string(self):
+        for column_name in (1, None, True, ("name",)):
+            with self.subTest(column_name=column_name):
+                with self.assertRaises(ValueError):
+                    self.service.update_row("users", 1, {column_name: "Rina"})
+
+    def test_update_row_rejects_primary_key(self):
+        with self.assertRaises(ValueError):
+            self.service.update_row("users", 1, {"id": 99})
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+
+    def test_update_row_treats_sql_special_characters_as_data(self):
+        payload = "'; DROP TABLE users; --"
+        affected = self.service.update_row("users", 2, {"name": payload})
+
+        self.assertEqual(affected, 1)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, payload),
+                (3, "Budi"),
+            ],
+        )
+        self.assertEqual(result["total_rows"], 3)
+
+    def test_update_row_uses_primary_key_from_metadata(self):
+        self.db.execute(
+            """
+            CREATE TABLE members (
+                user_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+            """
+        )
+        self.db.execute(
+            "INSERT INTO members (user_id, name) VALUES (?, ?)",
+            (7, "Rijal"),
+        )
+        self.db.connect().commit()
+
+        affected = self.service.update_row("members", 7, {"name": "Rina"})
+
+        self.assertEqual(affected, 1)
+
+        rows = self.db.execute(
+            "SELECT user_id, name FROM members"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in rows], [(7, "Rina")])
+
+    def test_update_row_rejects_table_without_primary_key(self):
+        self.db.execute(
+            "CREATE TABLE logs (message TEXT NOT NULL)"
+        )
+        self.db.connect().commit()
+
+        with self.assertRaisesRegex(ValueError, "primary key"):
+            self.service.update_row("logs", 1, {"message": "baru"})
+
+    def test_update_row_rejects_composite_primary_key(self):
+        self.db.execute(
+            """
+            CREATE TABLE memberships (
+                group_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                PRIMARY KEY (group_id, user_id)
+            )
+            """
+        )
+        self.db.connect().commit()
+
+        with self.assertRaisesRegex(ValueError, "primary key"):
+            self.service.update_row("memberships", 1, {"role": "admin"})
+
+    def test_update_row_rejects_custom_primary_key_change(self):
+        self.db.execute(
+            """
+            CREATE TABLE members (
+                user_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+            """
+        )
+        self.db.execute(
+            "INSERT INTO members (user_id, name) VALUES (?, ?)",
+            (7, "Rijal"),
+        )
+        self.db.connect().commit()
+
+        with self.assertRaisesRegex(ValueError, "Primary key"):
+            self.service.update_row("members", 7, {"user_id": 99})
+
+        rows = self.db.execute(
+            "SELECT user_id, name FROM members"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in rows], [(7, "Rijal")])
+
 
 if __name__ == "__main__":
     unittest.main()
