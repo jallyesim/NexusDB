@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox, ttk
 from src.core.database import Database
 from src.ui.controller import AppController
 from src.ui.views.data_viewer import DataViewer
+from src.ui.views.insert_dialog import InsertDialog
 from src.ui.views.table_sidebar import TableSidebar
 
 
@@ -77,6 +78,7 @@ class NexusDBApp(tk.Tk):
             body,
             on_prev=self._on_prev_page,
             on_next=self._on_next_page,
+            on_insert=self._on_insert,
         )
         self.data_viewer.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -162,6 +164,29 @@ class NexusDBApp(tk.Tk):
         if next_offset >= self.total_rows:
             return
         self.load_rows(self.selected_table, next_offset)
+
+    def _on_insert(self):
+        if self.controller is None or self.selected_table is None:
+            return
+
+        try:
+            columns = self.controller.get_columns(self.selected_table)
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        dialog = InsertDialog(self, self.selected_table, columns)
+        values = dialog.show()
+        if values is None:
+            return
+
+        try:
+            self.controller.insert_row(self.selected_table, values)
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        self.load_rows(self.selected_table, offset=self.offset)
 
     def _status_text(self):
         if self.controller is None:

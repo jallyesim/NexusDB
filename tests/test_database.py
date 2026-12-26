@@ -92,16 +92,83 @@ class TestDatabase(unittest.TestCase):
 
 
     def test_list_tables(self):
-        # Isi pengujian list tables
-        ...
+        service = TableService(self.db)
+
+        self.db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY)")
+        self.db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY)")
+        self.db.execute("CREATE TABLE logs (id INTEGER PRIMARY KEY)")
+        self.db.execute(
+            "CREATE TABLE auto_items ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)"
+        )
+        self.db.connect().commit()
+
+        internal_tables = self.db.execute(
+            "SELECT name FROM sqlite_master "
+            "WHERE type = 'table' AND name LIKE 'sqlite_%'"
+        ).fetchall()
+        self.assertTrue(internal_tables)
+
+        self.assertEqual(
+            service.list_tables(),
+            ["auto_items", "logs", "orders", "users"],
+        )
+        self.assertNotIn("sqlite_sequence", service.list_tables())
 
     def test_get_columns(self):
-        # Isi pengujian get columns
-        ...
+        service = TableService(self.db)
+
+        self.db.execute(
+            """
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                status TEXT DEFAULT 'aktif',
+                note TEXT
+            )
+            """
+        )
+        self.db.connect().commit()
+
+        self.assertEqual(
+            service.get_columns("users"),
+            [
+                {
+                    "name": "id",
+                    "type": "INTEGER",
+                    "notnull": False,
+                    "default": None,
+                    "primary_key": True,
+                },
+                {
+                    "name": "name",
+                    "type": "TEXT",
+                    "notnull": True,
+                    "default": None,
+                    "primary_key": False,
+                },
+                {
+                    "name": "status",
+                    "type": "TEXT",
+                    "notnull": False,
+                    "default": "'aktif'",
+                    "primary_key": False,
+                },
+                {
+                    "name": "note",
+                    "type": "TEXT",
+                    "notnull": False,
+                    "default": None,
+                    "primary_key": False,
+                },
+            ],
+        )
 
     def test_get_columns_missing_table(self):
-        # Isi pengujian tabel tidak ditemukan
-        ...
+        service = TableService(self.db)
+
+        with self.assertRaises(ValueError):
+            service.get_columns("unknown_table")
 
 
 if __name__ == "__main__":

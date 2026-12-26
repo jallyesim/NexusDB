@@ -3,11 +3,12 @@ from tkinter import ttk
 
 
 class DataViewer(ttk.Frame):
-    def __init__(self, master, on_prev=None, on_next=None):
+    def __init__(self, master, on_prev=None, on_next=None, on_insert=None):
         super().__init__(master)
 
         self.on_prev = on_prev
         self.on_next = on_next
+        self.on_insert = on_insert
         self.message_var = tk.StringVar(value="Pilih tabel untuk melihat data")
         self.page_var = tk.StringVar(value="")
 
@@ -57,6 +58,14 @@ class DataViewer(ttk.Frame):
         )
         self.prev_button.pack(side=tk.LEFT)
 
+        self.insert_button = ttk.Button(
+            controls,
+            text="Tambah Baris",
+            command=self._handle_insert,
+            state=tk.DISABLED,
+        )
+        self.insert_button.pack(side=tk.LEFT, padx=(6, 0))
+
         self.page_label = ttk.Label(controls, textvariable=self.page_var)
         self.page_label.pack(side=tk.LEFT, expand=True)
 
@@ -76,6 +85,10 @@ class DataViewer(ttk.Frame):
         if self.on_next is not None:
             self.on_next()
 
+    def _handle_insert(self):
+        if self.on_insert is not None:
+            self.on_insert()
+
     def _clear_columns(self):
         for column in self.tree["columns"]:
             self.tree.heading(column, text="")
@@ -88,6 +101,7 @@ class DataViewer(ttk.Frame):
         self.page_var.set("")
         self.prev_button.configure(state=tk.DISABLED)
         self.next_button.configure(state=tk.DISABLED)
+        self.insert_button.configure(state=tk.DISABLED)
         self.message_label.grid()
 
     def show_empty(self):
@@ -121,6 +135,9 @@ class DataViewer(ttk.Frame):
             )
 
         self._update_page_info(total_rows, offset, len(rows))
+        self.insert_button.configure(
+            state=tk.NORMAL if columns else tk.DISABLED
+        )
 
         if rows:
             self.message_label.grid_remove()
