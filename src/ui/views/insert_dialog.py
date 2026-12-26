@@ -3,9 +3,15 @@ from tkinter import messagebox, ttk
 
 
 class InsertDialog(tk.Toplevel):
-    def __init__(self, master, table_name, columns):
+    def __init__(self, master, table_name, columns, initial_values=None):
         super().__init__(master)
-        self.title(f"Tambah Baris — {table_name}")
+        self.is_edit = initial_values is not None
+        self.initial_values = (
+            dict(initial_values) if initial_values is not None else None
+        )
+        self.title(
+            f"{'Ubah Baris' if self.is_edit else 'Tambah Baris'} — {table_name}"
+        )
         self.transient(master)
         self.resizable(False, False)
 
@@ -40,6 +46,8 @@ class InsertDialog(tk.Toplevel):
             name = column["name"]
             if name == self.auto_primary_key:
                 continue
+            if self.is_edit and column["primary_key"]:
+                continue
 
             is_required = (
                 column["primary_key"]
@@ -61,7 +69,12 @@ class InsertDialog(tk.Toplevel):
                 text=f"{name} ({', '.join(info)})",
                 anchor=tk.W,
             )
-            variable = tk.StringVar(value="")
+            initial = ""
+            if self.is_edit:
+                value = self.initial_values.get(name)
+                if value is not None:
+                    initial = str(value)
+            variable = tk.StringVar(value=initial)
             entry = ttk.Entry(container, textvariable=variable)
             self.entries[name] = (entry, variable)
 
@@ -83,9 +96,11 @@ class InsertDialog(tk.Toplevel):
         ttk.Button(buttons, text="Batal", command=self._on_cancel).pack(
             side=tk.RIGHT
         )
-        ttk.Button(buttons, text="Simpan", command=self._on_save).pack(
-            side=tk.RIGHT, padx=(0, 6)
-        )
+        ttk.Button(
+            buttons,
+            text="Simpan Perubahan" if self.is_edit else "Simpan",
+            command=self._on_save,
+        ).pack(side=tk.RIGHT, padx=(0, 6))
 
         if self.entries:
             first_entry = next(iter(self.entries.values()))[0]
@@ -107,7 +122,7 @@ class InsertDialog(tk.Toplevel):
             self.error_var.set(f"Wajib diisi: {', '.join(missing)}")
             return False
 
-        if not values:
+        if not self.is_edit and not values:
             self.error_var.set("Isi minimal satu kolom.")
             return False
 
@@ -121,10 +136,23 @@ class InsertDialog(tk.Toplevel):
             if variable.get() != ""
         }
 
+    def changed_values(self):
+        changes = {}
+        for name, (_entry, variable) in self.entries.items():
+            current = variable.get()
+            initial_value = self.initial_values.get(name)
+            baseline = "" if initial_value is None else str(initial_value)
+            if current == baseline:
+                continue
+            changes[name] = None if current == "" else current
+        return changes
+
     def _on_save(self):
         if not self.validate():
             return
-        self.result = self.collect_values()
+        self.result = (
+            self.changed_values() if self.is_edit else self.collect_values()
+        )
         self.destroy()
 
     def _on_cancel(self):

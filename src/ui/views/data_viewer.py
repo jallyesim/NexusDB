@@ -3,12 +3,23 @@ from tkinter import ttk
 
 
 class DataViewer(ttk.Frame):
-    def __init__(self, master, on_prev=None, on_next=None, on_insert=None):
+    def __init__(
+        self,
+        master,
+        on_prev=None,
+        on_next=None,
+        on_insert=None,
+        on_edit=None,
+    ):
         super().__init__(master)
 
         self.on_prev = on_prev
         self.on_next = on_next
         self.on_insert = on_insert
+        self.on_edit = on_edit
+        self._columns = ()
+        self._rows = ()
+        self._edit_enabled = False
         self.message_var = tk.StringVar(value="Pilih tabel untuk melihat data")
         self.page_var = tk.StringVar(value="")
 
@@ -66,6 +77,14 @@ class DataViewer(ttk.Frame):
         )
         self.insert_button.pack(side=tk.LEFT, padx=(6, 0))
 
+        self.edit_button = ttk.Button(
+            controls,
+            text="Ubah Baris",
+            command=self._handle_edit,
+            state=tk.DISABLED,
+        )
+        self.edit_button.pack(side=tk.LEFT, padx=(6, 0))
+
         self.page_label = ttk.Label(controls, textvariable=self.page_var)
         self.page_label.pack(side=tk.LEFT, expand=True)
 
@@ -76,6 +95,8 @@ class DataViewer(ttk.Frame):
             state=tk.DISABLED,
         )
         self.next_button.pack(side=tk.RIGHT)
+
+        self.tree.bind("<<TreeviewSelect>>", self._handle_select)
 
     def _handle_prev(self):
         if self.on_prev is not None:
@@ -89,6 +110,40 @@ class DataViewer(ttk.Frame):
         if self.on_insert is not None:
             self.on_insert()
 
+    def _handle_edit(self):
+        if self.on_edit is not None and self.selected_row() is not None:
+            self.on_edit()
+
+    def _handle_select(self, _event):
+        self._update_edit_button()
+
+    def _update_edit_button(self):
+        enabled = self._edit_enabled and self.selected_row() is not None
+        self.edit_button.configure(
+            state=tk.NORMAL if enabled else tk.DISABLED
+        )
+
+    def set_edit_enabled(self, enabled):
+        self._edit_enabled = bool(enabled)
+        self._update_edit_button()
+
+    def selected_row(self):
+        selection = self.tree.selection()
+        if not selection:
+            return None
+
+        iid = selection[0]
+        if not iid.startswith("row_"):
+            return None
+        try:
+            index = int(iid[4:])
+        except ValueError:
+            return None
+        if index < 0 or index >= len(self._rows):
+            return None
+
+        return dict(zip(self._columns, self._rows[index]))
+
     def _clear_columns(self):
         for column in self.tree["columns"]:
             self.tree.heading(column, text="")
@@ -97,11 +152,15 @@ class DataViewer(ttk.Frame):
     def clear(self):
         self._clear_columns()
         self.tree.delete(*self.tree.get_children())
+        self._columns = ()
+        self._rows = ()
+        self._edit_enabled = False
         self.message_var.set("Pilih tabel untuk melihat data")
         self.page_var.set("")
         self.prev_button.configure(state=tk.DISABLED)
         self.next_button.configure(state=tk.DISABLED)
         self.insert_button.configure(state=tk.DISABLED)
+        self.edit_button.configure(state=tk.DISABLED)
         self.message_label.grid()
 
     def show_empty(self):
@@ -113,10 +172,13 @@ class DataViewer(ttk.Frame):
         self.message_var.set(message)
         self.message_label.grid()
 
-    def display(self, result, offset=0, limit=100):
+    def display(self, result, offset=0, limit=100, selected_iid=None):
         columns = result["columns"]
         rows = result["rows"]
         total_rows = result["total_rows"]
+
+        self._columns = tuple(columns)
+        self._rows = tuple(rows)
 
         self._clear_columns()
         self.tree.configure(columns=tuple(columns))
@@ -134,10 +196,14 @@ class DataViewer(ttk.Frame):
                 values=values,
             )
 
+        if selected_iid is not None and self.tree.exists(selected_iid):
+            self.tree.selection_set(selected_iid)
+
         self._update_page_info(total_rows, offset, len(rows))
         self.insert_button.configure(
             state=tk.NORMAL if columns else tk.DISABLED
         )
+        self._update_edit_button()
 
         if rows:
             self.message_label.grid_remove()

@@ -79,6 +79,7 @@ class NexusDBApp(tk.Tk):
             on_prev=self._on_prev_page,
             on_next=self._on_next_page,
             on_insert=self._on_insert,
+            on_edit=self._on_edit,
         )
         self.data_viewer.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -100,7 +101,23 @@ class NexusDBApp(tk.Tk):
             return
         self.load_rows(table_name, offset=0, switch_table=True)
 
-    def load_rows(self, table_name, offset=0, switch_table=False):
+    @staticmethod
+    def _is_editable(columns):
+        primary_keys = [
+            column for column in columns if column["primary_key"]
+        ]
+        return (
+            len(primary_keys) == 1
+            and primary_keys[0]["type"].strip().upper() == "INTEGER"
+        )
+
+    def load_rows(
+        self,
+        table_name,
+        offset=0,
+        switch_table=False,
+        selected_iid=None,
+    ):
         if self.controller is None:
             return
 
@@ -147,7 +164,13 @@ class NexusDBApp(tk.Tk):
             result,
             offset=current_offset,
             limit=self.page_size,
+            selected_iid=selected_iid,
         )
+        try:
+            metadata = self.controller.get_columns(table_name)
+        except Exception:
+            metadata = []
+        self.data_viewer.set_edit_enabled(self._is_editable(metadata))
 
     def _on_prev_page(self):
         if self.selected_table is None or self.offset <= 0:
@@ -187,6 +210,64 @@ class NexusDBApp(tk.Tk):
             return
 
         self.load_rows(self.selected_table, offset=self.offset)
+
+    def _on_edit(self):
+        if self.controller is None or self.selected_table is None:
+            return
+
+        row = self.data_viewer.selected_row()
+        if row is None:
+            return
+
+        try:
+            columns = self.controller.get_columns(self.selected_table)
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        if not self._is_editable(columns):
+            self._show_error(
+                ValueError("Tabel tidak mendukung pengubahan baris.")
+            )
+            return
+
+        primary_key = next(
+            column["name"] for column in columns if column["primary_key"]
+        )
+        row_id = row[primary_key]
+        selected_iid = self.data_viewer.tree.selection()
+        selected_iid = selected_iid[0] if selected_iid else None
+
+        dialog = InsertDialog(
+            self,
+            self.selected_table,
+            columns,
+            initial_values=row,
+        )
+        values = dialog.show()
+        if not values:
+            return
+
+        try:
+            affected = self.controller.update_row(
+                self.selected_table,
+                row_id,
+                values,
+            )
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        if affected == 0:
+            self._show_error(ValueError("Baris tidak ditemukan."))
+            self.load_rows(self.selected_table, offset=self.offset)
+            return
+
+        self.load_rows(
+            self.selected_table,
+            offset=self.offset,
+            selected_iid=selected_iid,
+        )
 
     def _status_text(self):
         if self.controller is None:
