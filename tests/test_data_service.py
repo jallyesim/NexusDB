@@ -352,6 +352,128 @@ class TestDataService(unittest.TestCase):
         ).fetchall()
         self.assertEqual([tuple(row) for row in rows], [(7, "Rijal")])
 
+    def test_delete_row(self):
+        affected = self.service.delete_row("users", 2)
+
+        self.assertEqual(affected, 1)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (3, "Budi"),
+            ],
+        )
+        self.assertEqual(result["total_rows"], 2)
+
+    def test_delete_row_removes_row_from_database(self):
+        self.service.delete_row("users", 1)
+
+        rows = self.db.execute(
+            "SELECT id, name FROM users ORDER BY id"
+        ).fetchall()
+
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+
+    def test_delete_row_missing_id_returns_zero(self):
+        affected = self.service.delete_row("users", 999)
+
+        self.assertEqual(affected, 0)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+        self.assertEqual(result["total_rows"], 3)
+
+    def test_delete_row_missing_table(self):
+        with self.assertRaises(ValueError):
+            self.service.delete_row("unknown_table", 1)
+
+    def test_delete_row_invalid_row_id(self):
+        for row_id in (0, -1, "1", 1.5, True, False, None):
+            with self.subTest(row_id=row_id):
+                with self.assertRaises(ValueError):
+                    self.service.delete_row("users", row_id)
+
+    def test_delete_row_rejects_table_without_primary_key(self):
+        self.db.execute(
+            "CREATE TABLE logs (message TEXT NOT NULL)"
+        )
+        self.db.connect().commit()
+
+        with self.assertRaisesRegex(ValueError, "primary key"):
+            self.service.delete_row("logs", 1)
+
+    def test_delete_row_rejects_composite_primary_key(self):
+        self.db.execute(
+            """
+            CREATE TABLE memberships (
+                group_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                PRIMARY KEY (group_id, user_id)
+            )
+            """
+        )
+        self.db.connect().commit()
+
+        with self.assertRaisesRegex(ValueError, "primary key"):
+            self.service.delete_row("memberships", 1)
+
+    def test_delete_row_uses_primary_key_from_metadata(self):
+        self.db.execute(
+            """
+            CREATE TABLE members (
+                user_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+            """
+        )
+        self.db.execute(
+            "INSERT INTO members (user_id, name) VALUES (?, ?), (?, ?)",
+            (7, "Rijal", 8, "Andi"),
+        )
+        self.db.connect().commit()
+
+        affected = self.service.delete_row("members", 7)
+
+        self.assertEqual(affected, 1)
+
+        rows = self.db.execute(
+            "SELECT user_id, name FROM members"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in rows], [(8, "Andi")])
+
+    def test_delete_row_cannot_inject_sql_via_row_id(self):
+        payload = "1 OR 1=1; DROP TABLE users; --"
+
+        with self.assertRaises(ValueError):
+            self.service.delete_row("users", payload)
+
+        result = self.service.get_rows("users")
+        self.assertEqual(result["total_rows"], 3)
+        self.assertEqual(
+            result["rows"],
+            [
+                (1, "Rijal"),
+                (2, "Andi"),
+                (3, "Budi"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

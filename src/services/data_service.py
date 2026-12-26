@@ -115,3 +115,29 @@ class DataService:
         with self.database.transaction() as connection:
             cursor = connection.execute(query, params)
             return cursor.rowcount
+
+    def delete_row(self, table_name, row_id):
+        if table_name not in self.table_service.list_tables():
+            raise ValueError(f"Tabel tidak ditemukan: {table_name}")
+
+        if not isinstance(row_id, int) or isinstance(row_id, bool) or row_id <= 0:
+            raise ValueError("Row ID harus berupa bilangan bulat positif.")
+
+        columns = self.table_service.get_columns(table_name)
+        primary_keys = [
+            column["name"] for column in columns if column["primary_key"]
+        ]
+
+        if len(primary_keys) != 1:
+            raise ValueError(
+                f"Tabel harus memiliki tepat satu primary key: {table_name}"
+            )
+
+        safe_name = table_name.replace('"', '""')
+        safe_primary_key = primary_keys[0].replace('"', '""')
+
+        query = f'DELETE FROM "{safe_name}" WHERE "{safe_primary_key}" = ?'
+
+        with self.database.transaction() as connection:
+            cursor = connection.execute(query, (row_id,))
+            return cursor.rowcount
