@@ -80,6 +80,7 @@ class NexusDBApp(tk.Tk):
             on_next=self._on_next_page,
             on_insert=self._on_insert,
             on_edit=self._on_edit,
+            on_delete=self._on_delete,
         )
         self.data_viewer.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
@@ -170,7 +171,9 @@ class NexusDBApp(tk.Tk):
             metadata = self.controller.get_columns(table_name)
         except Exception:
             metadata = []
-        self.data_viewer.set_edit_enabled(self._is_editable(metadata))
+        editable = self._is_editable(metadata)
+        self.data_viewer.set_edit_enabled(editable)
+        self.data_viewer.set_delete_enabled(editable)
 
     def _on_prev_page(self):
         if self.selected_table is None or self.offset <= 0:
@@ -268,6 +271,58 @@ class NexusDBApp(tk.Tk):
             offset=self.offset,
             selected_iid=selected_iid,
         )
+
+    def _on_delete(self):
+        if self.controller is None or self.selected_table is None:
+            return
+
+        row = self.data_viewer.selected_row()
+        if row is None:
+            return
+
+        try:
+            columns = self.controller.get_columns(self.selected_table)
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        if not self._is_editable(columns):
+            self._show_error(
+                ValueError("Tabel tidak mendukung penghapusan baris.")
+            )
+            return
+
+        primary_key = next(
+            column["name"] for column in columns if column["primary_key"]
+        )
+        row_id = row[primary_key]
+
+        confirmed = messagebox.askyesno(
+            "Hapus Baris",
+            f"Yakin ingin menghapus baris dengan "
+            f"{primary_key} = {row_id} dari tabel "
+            f"'{self.selected_table}'?\n\n"
+            "Tindakan ini tidak dapat dibatalkan.",
+            parent=self,
+        )
+        if not confirmed:
+            return
+
+        try:
+            affected = self.controller.delete_row(
+                self.selected_table,
+                row_id,
+            )
+        except Exception as error:
+            self._show_error(error)
+            return
+
+        if affected == 0:
+            self._show_error(ValueError("Baris tidak ditemukan."))
+            self.load_rows(self.selected_table, offset=self.offset)
+            return
+
+        self.load_rows(self.selected_table, offset=self.offset)
 
     def _status_text(self):
         if self.controller is None:

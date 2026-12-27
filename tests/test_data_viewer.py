@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.core.database import Database
 from src.ui.app import NexusDBApp
@@ -113,6 +114,76 @@ class TestDataViewerWidget(unittest.TestCase):
         self.assertEqual(viewer.tree.get_children(), ())
         self.assertEqual(viewer.page_var.get(), "")
 
+    def test_delete_button_tracks_permission_and_selection(self):
+        viewer = DataViewer(self.app, on_delete=lambda: None)
+        viewer.display(
+            {"columns": ["id"], "rows": [(1,)], "total_rows": 1}
+        )
+
+        self.assertEqual(str(viewer.delete_button["state"]), "disabled")
+
+        viewer.set_delete_enabled(True)
+        viewer.tree.selection_set("row_0")
+        self.app.update()
+        self.assertEqual(str(viewer.delete_button["state"]), "normal")
+
+        viewer.tree.selection_remove("row_0")
+        self.app.update()
+        self.assertEqual(str(viewer.delete_button["state"]), "disabled")
+
+    def test_delete_button_is_disabled_after_clear_and_empty_display(self):
+        viewer = DataViewer(self.app)
+        viewer.display(
+            {"columns": ["id"], "rows": [(1,)], "total_rows": 1}
+        )
+        viewer.set_delete_enabled(True)
+        viewer.tree.selection_set("row_0")
+        self.app.update()
+        self.assertEqual(str(viewer.delete_button["state"]), "normal")
+
+        viewer.clear()
+        self.assertEqual(str(viewer.delete_button["state"]), "disabled")
+
+        viewer.display(
+            {"columns": ["id"], "rows": [(1,)], "total_rows": 1}
+        )
+        viewer.set_delete_enabled(True)
+        viewer.tree.selection_set("row_0")
+        self.app.update()
+        viewer.display({"columns": ["id"], "rows": [], "total_rows": 0})
+        self.app.update()
+        self.assertEqual(str(viewer.delete_button["state"]), "disabled")
+
+    def test_display_refresh_disables_delete_button_without_selection(self):
+        viewer = DataViewer(self.app)
+        viewer.display(
+            {"columns": ["id"], "rows": [(1,)], "total_rows": 1}
+        )
+        viewer.set_delete_enabled(True)
+        viewer.tree.selection_set("row_0")
+        self.app.update()
+        self.assertEqual(str(viewer.delete_button["state"]), "normal")
+
+        viewer.display(
+            {"columns": ["id"], "rows": [(2,)], "total_rows": 1}
+        )
+
+        self.assertEqual(str(viewer.delete_button["state"]), "disabled")
+
+    def test_delete_callback_requires_selected_row(self):
+        calls = []
+        viewer = DataViewer(self.app, on_delete=lambda: calls.append(True))
+        viewer.display(
+            {"columns": ["id"], "rows": [(1,)], "total_rows": 1}
+        )
+
+        viewer._handle_delete()
+        self.assertEqual(calls, [])
+
+        viewer.tree.selection_set("row_0")
+        viewer._handle_delete()
+        self.assertEqual(calls, [True])
+
 
 class TestAppDataViewer(unittest.TestCase):
     def setUp(self):
@@ -151,6 +222,88 @@ class TestAppDataViewer(unittest.TestCase):
                 self.app.update()
                 return iid
         raise AssertionError(f"Tabel tidak ditemukan di sidebar: {name}")
+
+    def _select_row(self, index=0):
+        iid = f"row_{index}"
+        self.app.data_viewer.tree.selection_set(iid)
+        self.app.update()
+        return iid
+
+    def test_delete_cancel_leaves_database_unchanged(self):
+        controller = self.app.open_database(self.first_path)
+        self._select_table_by_name("users")
+        self._select_row()
+
+        with patch("src.ui.app.messagebox.askyesno", return_value=False) as confirm:
+            with patch.object(controller, "delete_row", wraps=controller.delete_row) as delete:
+                self.app._on_delete()
+
+        confirm.assert_called_once()
+        delete.assert_not_called()
+        self.assertEqual(controller.get_rows("users", 100, 0)["total_rows"], 250)
+
+    def test_delete_confirmation_uses_selected_primary_key(self):
+        controller = self.app.open_database(self.first_path)
+        self._select_table_by_name("users")
+        self._select_row(1)
+
+        with patch("src.ui.app.messagebox.askyesno", return_value=True):
+            self.app._on_delete()
+
+        self.assertEqual(controller.get_rows("users", 100, 0)["total_rows"], 249)
+        self.assertEqual(controller.get_rows("users", 100, 0)["rows"][1][0], 3)
+        self.assertEqual(str(self.app.data_viewer.delete_button["state"]), "disabled")
+
+    def test_delete_exception_shows_error_and_keeps_row(self):
+        controller = self.app.open_database(self.first_path)
+        self._select_table_by_name("users")
+        self._select_row()
+        controller.delete_row = lambda *_args: (_ for _ in ()).throw(
+            sqlite3.OperationalError("delete gagal")
+        )
+
+        with patch("src.ui.app.messagebox.askyesno", return_value=True):
+            with patch.object(self.app, "_show_error") as show_error:
+                self.app._on_delete()
+
+        show_error.assert_called_once()
+        self.assertIn("delete gagal", str(show_error.call_args.args[0]))
+        self.assertEqual(controller.data_service.get_rows("users")["total_rows"], 250)
+
+    def test_delete_zero_affected_shows_error_and_refreshes(self):
+        controller = self.app.open_database(self.first_path)
+        self._select_table_by_name("users")
+        self._select_row()
+        controller.delete_row = lambda *_args: 0
+
+        with patch("src.ui.app.messagebox.askyesno", return_value=True):
+            with patch.object(self.app, "_show_error") as show_error:
+                self.app._on_delete()
+
+        show_error.assert_called_once()
+        self.assertEqual(str(show_error.call_args.args[0]), "Baris tidak ditemukan.")
+        self.assertEqual(self.app.data_viewer.tree.get_children()[0], "row_0")
+        self.assertEqual(controller.data_service.get_rows("users")["total_rows"], 250)
+
+    def test_delete_last_row_on_page_moves_to_previous_valid_page(self):
+        controller = self.app.open_database(self.first_path)
+        controller.execute_query("DELETE FROM users WHERE id > 201")
+        self._select_table_by_name("users")
+
+        self.app.data_viewer._handle_next()
+        self.app.data_viewer._handle_next()
+        self.assertEqual(self.app.offset, 200)
+        self.assertEqual(self.app.data_viewer.tree.get_children(), ("row_0",))
+        self._select_row()
+
+        with patch("src.ui.app.messagebox.askyesno", return_value=True):
+            self.app._on_delete()
+
+        self.assertEqual(self.app.offset, 100)
+        self.assertEqual(self.app.total_rows, 200)
+        self.assertEqual(self.app.data_viewer.page_var.get(), "Baris 101–200 dari 200")
+        self.assertEqual(str(self.app.data_viewer.prev_button["state"]), "normal")
+        self.assertEqual(str(self.app.data_viewer.next_button["state"]), "disabled")
 
     def test_startup_state_without_database(self):
         self.assertIn(self.app.data_viewer.tree["columns"], ("", ()))

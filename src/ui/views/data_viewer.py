@@ -10,6 +10,7 @@ class DataViewer(ttk.Frame):
         on_next=None,
         on_insert=None,
         on_edit=None,
+        on_delete=None,
     ):
         super().__init__(master)
 
@@ -17,9 +18,11 @@ class DataViewer(ttk.Frame):
         self.on_next = on_next
         self.on_insert = on_insert
         self.on_edit = on_edit
+        self.on_delete = on_delete
         self._columns = ()
         self._rows = ()
         self._edit_enabled = False
+        self._delete_enabled = False
         self.message_var = tk.StringVar(value="Pilih tabel untuk melihat data")
         self.page_var = tk.StringVar(value="")
 
@@ -85,6 +88,14 @@ class DataViewer(ttk.Frame):
         )
         self.edit_button.pack(side=tk.LEFT, padx=(6, 0))
 
+        self.delete_button = ttk.Button(
+            controls,
+            text="Hapus Baris",
+            command=self._handle_delete,
+            state=tk.DISABLED,
+        )
+        self.delete_button.pack(side=tk.LEFT, padx=(6, 0))
+
         self.page_label = ttk.Label(controls, textvariable=self.page_var)
         self.page_label.pack(side=tk.LEFT, expand=True)
 
@@ -114,8 +125,23 @@ class DataViewer(ttk.Frame):
         if self.on_edit is not None and self.selected_row() is not None:
             self.on_edit()
 
+    def _handle_delete(self):
+        if self.on_delete is not None and self.selected_row() is not None:
+            self.on_delete()
+
     def _handle_select(self, _event):
         self._update_edit_button()
+        self._update_delete_button()
+
+    def _update_delete_button(self):
+        enabled = self._delete_enabled and self.selected_row() is not None
+        self.delete_button.configure(
+            state=tk.NORMAL if enabled else tk.DISABLED
+        )
+
+    def set_delete_enabled(self, enabled):
+        self._delete_enabled = bool(enabled)
+        self._update_delete_button()
 
     def _update_edit_button(self):
         enabled = self._edit_enabled and self.selected_row() is not None
@@ -155,12 +181,14 @@ class DataViewer(ttk.Frame):
         self._columns = ()
         self._rows = ()
         self._edit_enabled = False
+        self._delete_enabled = False
         self.message_var.set("Pilih tabel untuk melihat data")
         self.page_var.set("")
         self.prev_button.configure(state=tk.DISABLED)
         self.next_button.configure(state=tk.DISABLED)
         self.insert_button.configure(state=tk.DISABLED)
         self.edit_button.configure(state=tk.DISABLED)
+        self.delete_button.configure(state=tk.DISABLED)
         self.message_label.grid()
 
     def show_empty(self):
@@ -204,6 +232,7 @@ class DataViewer(ttk.Frame):
             state=tk.NORMAL if columns else tk.DISABLED
         )
         self._update_edit_button()
+        self._update_delete_button()
 
         if rows:
             self.message_label.grid_remove()
