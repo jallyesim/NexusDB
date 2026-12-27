@@ -1,45 +1,63 @@
 ﻿# NexusDB
 
-NexusDB adalah aplikasi desktop untuk mengelola database SQLite melalui antarmuka grafis.
+A clean and lightweight desktop database manager for SQLite, built with Python.
 
-## Teknologi dan Persyaratan
-- Python 3.12
-- SQLite (`sqlite3`, pustaka standar)
-- Tkinter (pustaka standar)
-- `unittest` untuk pengujian
+NexusDB is a desktop application that provides a graphical interface for browsing and managing SQLite databases.
 
-## Fitur Antarmuka
-- Membuka database SQLite yang sudah ada atau membuat database baru melalui menu **File**.
-- Validasi database saat dibuka (`PRAGMA quick_check`); koneksi lama ditutup dengan aman saat berganti database.
-- Melihat daftar tabel di sidebar.
-- Melihat struktur kolom dan isi tabel, termasuk tipe data, `NOT NULL`, `DEFAULT`, dan `PRIMARY KEY`.
-- Menambah baris (**Tambah Baris**), mengubah baris (**Ubah Baris**), dan menghapus baris (**Hapus Baris**, dengan konfirmasi).
-- Paginasi 100 baris per halaman (**Sebelumnya** / **Berikutnya**) dengan penyesuaian otomatis ketika jumlah baris berubah.
-- Menampilkan pesan kesalahan tanpa menutup koneksi database.
+![NexusDB Screenshot](docs/images/nexusdb-main.png)
 
-## Pengelolaan Database dan SQL
-Lapisan backend menyediakan:
-- Koneksi SQLite dengan `PRAGMA foreign_keys = ON`.
-- Transaksi dengan commit otomatis dan rollback ketika terjadi kesalahan.
-- Eksekusi query SQL (`SELECT` maupun DML) melalui `SQLService` / `AppController.execute_query`.
-- Operasi CRUD baris dengan parameter terikat (`DataService`), sehingga nilai teks khusus disimpan sebagai data.
+## Features
 
-Catatan: menjalankan query SQL bebas **belum tersedia sebagai fitur UI**; saat ini tersedia melalui lapisan layanan/controller.
+- Create new SQLite databases or open existing ones.
+- Validate databases using `PRAGMA quick_check`.
+- Browse database tables and inspect their column structures.
+- View table records with pagination (100 rows per page).
+- Insert, update, and delete table records.
+- Display column metadata, including data types, `NOT NULL`, `DEFAULT`, and `PRIMARY KEY`.
+- Handle database errors without unexpectedly closing the connection.
 
-## Batasan Edit dan Hapus
-Tombol **Ubah Baris** dan **Hapus Baris** hanya aktif untuk tabel yang memiliki **tepat satu `INTEGER PRIMARY KEY`**. Untuk tabel tanpa primary key, dengan composite primary key, atau dengan primary key bertipe selain `INTEGER`, tombol keduanya dinonaktifkan. Kolom `INTEGER PRIMARY KEY` otomatis disembunyikan pada formulir tambah baris dan tidak dapat diubah pada formulir ubah baris.
+## Technology Stack
 
-## Menjalankan Aplikasi
-Dari direktori utama proyek:
-```powershell
-python -m src.main
-```
+- **Python 3.12**
+- **SQLite** (`sqlite3`)
+- **Tkinter**
+- **unittest**
 
-## Menjalankan Pengujian
-Jalankan dari direktori utama:
-```powershell
-python -m unittest discover -s tests -v
-```
+All dependencies use the Python standard library.
 
-## Status Pengembangan
-Masih dalam tahap pengembangan. Editor data dan antarmuka desktop untuk pengelolaan tabel serta CRUD baris sudah tersedia; editor query SQL di UI, backup, dan restore belum tersedia.
+## Running the Application
+
+Run from the project root:
+
+    python -m src.main
+
+## Running Tests
+
+Run the test suite from the project root:
+
+    python -m unittest discover -s tests -v
+
+## Database Operations
+
+The backend provides:
+
+- SQLite connections with `PRAGMA foreign_keys = ON`.
+- Transactions with automatic commit and rollback on errors.
+- Parameterized CRUD operations through `DataService`.
+- SQL query execution through `SQLService` and `AppController.execute_query`.
+
+**Note:** A SQL query editor is not yet available in the graphical interface. SQL execution is currently accessible through the service/controller layer.
+
+## Editing and Deletion Limitations
+
+The **Update Row** and **Delete Row** actions are available only for tables with exactly one `INTEGER PRIMARY KEY`.
+
+Tables without a primary key, with composite primary keys, or with primary keys of other types cannot use these actions.
+
+The `INTEGER PRIMARY KEY` column is automatically hidden in the insert form and cannot be modified through the update form.
+
+## Development Status
+
+NexusDB is still under development.
+
+The desktop interface currently supports database browsing and row-level CRUD operations. A graphical SQL editor, backup, and restore functionality are not yet available.
